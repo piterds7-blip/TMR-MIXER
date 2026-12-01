@@ -401,6 +401,7 @@ function openMainMenu(){
     ACC.user?{icon:'ti-user-check',label:'Konto',sub:ACC.user.email,fn:openAccount}:{icon:'ti-login',label:'Zaloguj się',sub:'dostęp do dodatkowych funkcji',fn:openLogin},
     'sep',
     {icon:'ti-database-cog',label:'Moje surowce',sub:'własne surowce i mieszanki w bazie',fn:openIngManager},
+    {icon:'ti-download',label:'Importuj dawkę z linku',sub:'wklej link otrzymany od doradcy',fn:openImportLink},
     {icon:'ti-arrows-exchange',label:'Kopia danych',sub:'zapisz lub wczytaj plik z danymi',fn:openBackupModal},
     {icon:'ti-settings',label:'Ustawienia',fn:openSettings},
     'sep',
@@ -2418,17 +2419,60 @@ function copyShareUrl(){
   try{navigator.clipboard.writeText(f.value).then(function(){toast('Link skopiowany!')}).catch(function(){f.select();document.execCommand('copy');toast('Link skopiowany!')})}
   catch(e){f.select();document.execCommand('copy');toast('Link skopiowany!')}
 }
+// Dawka z linku czeka w pamięci urządzenia, aż odbiorca kliknie „Importuj” albo „Anuluj”.
+// Dzięki temu nie ginie, gdy ktoś najpierw zainstaluje aplikację i otworzy ją z ekranu głównego
+// (wtedy aplikacja startuje z adresu bez części po #).
+var PENDING_SHARE_KEY='tmr_pending_share';
+function pendingShareSet(v){try{if(v)localStorage.setItem(PENDING_SHARE_KEY,v);else localStorage.removeItem(PENDING_SHARE_KEY)}catch(e){}}
 function checkShareUrl(){
   try{
     var share=new URLSearchParams(location.hash.replace(/^#/,'')).get('share');
     if(!share){share=new URLSearchParams(location.search).get('share');if(share)share=share.replace(/ /g,'+')}
-    if(!share)return false;
-    // Wyczyść URL bez przeładowania
-    history.replaceState(null,'',location.pathname);
-    var data=decodeDose(share);
-    if(!data){toast('Nieprawidłowy link dawki',true);return false}
-    showImportModal(data);return true;
+    if(share){
+      // Wyczyść URL bez przeładowania
+      history.replaceState(null,'',location.pathname);
+      var data=decodeDose(share);
+      if(!data){toast('Nieprawidłowy link dawki',true);return false}
+      pendingShareSet(share);
+      showImportModal(data);return true;
+    }
+    var pend=null;try{pend=localStorage.getItem(PENDING_SHARE_KEY)}catch(e){}
+    if(!pend)return false;
+    var pdata=decodeDose(pend);
+    if(!pdata){pendingShareSet(null);return false}
+    showImportModal(pdata);return true;
   }catch(e){return false}
+}
+function cancelImport(){pendingShareSet(null);window._importData=null;var m=document.getElementById('import-modal');if(m)m.remove()}
+// Import przez wklejenie linku: działa też tam, gdzie zainstalowana aplikacja nie widzi danych przeglądarki
+// (iPhone, aplikacja z Google Play, link otwarty w przeglądarce komunikatora).
+function shareFromText(t){
+  var m=String(t||'').match(/[#?&]share=([^&\s#]+)/);if(!m)return null;
+  var v=m[1];try{v=decodeURIComponent(v)}catch(e){}
+  return v.replace(/ /g,'+');
+}
+function openImportLink(){
+  var ov=document.createElement('div');ov.className='modal-ov';ov.id='import-link-modal';
+  ov.innerHTML='<div class="modal-bx"><div class="modal-t"><i class="ti ti-download"></i> Importuj dawkę z linku</div>'
+    +'<div class="modal-m">Wklej link do dawki, który dostałeś SMS-em lub w komunikatorze.</div>'
+    +'<textarea id="import-link-in" rows="4" placeholder="https://tmr.fermapps.pl/#share=…" style="font-size:13px;resize:vertical"></textarea>'
+    +'<div id="import-link-err" style="color:var(--red);font-size:13px;min-height:18px;margin-top:6px"></div>'
+    +'<div class="modal-btns"><button class="btn" id="import-link-cancel">Anuluj</button>'
+    +(navigator.clipboard&&navigator.clipboard.readText?'<button class="btn" id="import-link-paste"><i class="ti ti-copy"></i> Wklej</button>':'')
+    +'<button class="btn bp" style="background:var(--b)" id="import-link-go"><i class="ti ti-download"></i> Dalej</button></div></div>';
+  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove()});
+  document.body.appendChild(ov);
+  var inp=document.getElementById('import-link-in'),err=document.getElementById('import-link-err');
+  document.getElementById('import-link-cancel').onclick=function(){ov.remove()};
+  var pb=document.getElementById('import-link-paste');
+  if(pb)pb.onclick=function(){navigator.clipboard.readText().then(function(t){inp.value=t;err.textContent=''}).catch(function(){err.textContent='Nie mam dostępu do schowka. Przytrzymaj pole i wybierz „Wklej”.'})};
+  document.getElementById('import-link-go').onclick=function(){
+    var sh=shareFromText(inp.value);
+    var data=sh?decodeDose(sh):null;
+    if(!data){err.textContent='To nie jest link do dawki TMR Mixer. Skopiuj cały link razem z częścią „#share=…”.';return}
+    ov.remove();pendingShareSet(sh);showImportModal(data);
+  };
+  setTimeout(function(){inp.focus()},50);
 }
 function showImportModal(data){
   var customList=data.custom||[];
@@ -2438,12 +2482,13 @@ function showImportModal(data){
     +'<div style="background:var(--bg2);border-radius:12px;padding:12px;margin:6px 0 10px"><div style="font-size:16px;font-weight:650">'+escapeHtml(data.title)+'</div><div style="font-size:13px;color:var(--tx2);margin-top:2px">'+data.ings.length+' surowców · '+data.szt+' sztuk</div>'
     +'<div style="font-size:12px;color:var(--tx2);margin-top:6px;line-height:1.5">'+data.ings.map(function(s){return escapeHtml(s.n)+' — '+(+s.k).toFixed(2)+' kg/szt'}).join('<br>')+'</div></div>'
     +(customList.length?'<label class="chk"><input type="checkbox" id="import-custom" checked> <span>Dodaj do moich surowców pozycje spoza bazy: <strong>'+customList.map(function(c){return escapeHtml(c[0])}).join(', ')+'</strong></span></label>':'')
-    +'<div class="modal-btns"><button class="btn" onclick="document.getElementById(\'import-modal\').remove()">Anuluj</button><button class="btn bp" style="background:var(--b)" onclick="doImport()"><i class="ti ti-download"></i> Importuj</button></div></div>';
+    +'<div class="modal-btns"><button class="btn" onclick="cancelImport()">Anuluj</button><button class="btn bp" style="background:var(--b)" onclick="doImport()"><i class="ti ti-download"></i> Importuj</button></div></div>';
   document.body.appendChild(ov);
   window._importData=data;
 }
 function doImport(){
   var data=window._importData;if(!data)return;
+  pendingShareSet(null);
   var importCustom=document.getElementById('import-custom');
   if(importCustom&&importCustom.checked&&data.custom&&data.custom.length){
     data.custom.forEach(function(c){if(!customIngs.find(function(x){return x[0]===c[0]}))customIngs.push(c.slice(0,7))});
