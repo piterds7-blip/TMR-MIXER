@@ -64,6 +64,14 @@ button{font-family:inherit}
 .wg-tb th:first-child,.wg-tb td:first-child{text-align:left;white-space:normal}
 .wg-tb tr.tot td{font-weight:700;border-bottom:none;border-top:2px solid var(--bd2)}
 .wg-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--o);margin-left:5px;vertical-align:1px}
+/* Zapisane obliczenia */
+.case-it{display:flex;align-items:center;gap:4px;background:var(--bg2);border-radius:var(--rs);border:1px solid transparent}
+.case-it.cur{border-color:var(--g)}
+.case-main{flex:1;min-width:0;text-align:left;background:none;border:none;cursor:pointer;padding:10px 12px;color:var(--tx);font-family:inherit}
+.case-main b{display:block;font-size:15px}.case-main span{display:block;font-size:13px;color:var(--tx2);margin-top:1px}.case-main small{display:block;font-size:12px;color:var(--tx3);margin-top:3px}
+.case-bar{display:flex;align-items:center;gap:8px;margin:0 16px 12px;background:var(--bg);border-radius:var(--r);box-shadow:var(--sh);padding:8px 8px 8px 12px}
+.case-bar-t{flex:1;min-width:0;font-size:13px;color:var(--tx2);line-height:1.3}.case-bar-t b{color:var(--tx);font-size:14px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.case-bar .btn{flex:none;min-height:38px;padding:7px 10px;font-size:13px}
 .tab-title{padding:14px 16px 2px;font-size:20px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 .toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(8px);background:#123B30;color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;font-weight:500;z-index:6000;box-shadow:var(--sh2);opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
@@ -401,6 +409,7 @@ function openMainMenu(){
     ACC.user?{icon:'ti-user-check',label:'Konto',sub:ACC.user.email,fn:openAccount}:{icon:'ti-login',label:'Zaloguj się',sub:'dostęp do dodatkowych funkcji',fn:openLogin},
     'sep',
     {icon:'ti-database-cog',label:'Moje surowce',sub:'własne surowce i mieszanki w bazie',fn:openIngManager},
+    {icon:'ti-download',label:'Importuj dawkę z linku',sub:'wklej link otrzymany od doradcy',fn:openImportLink},
     {icon:'ti-arrows-exchange',label:'Kopia danych',sub:'zapisz lub wczytaj plik z danymi',fn:openBackupModal},
     {icon:'ti-settings',label:'Ustawienia',fn:openSettings},
     'sep',
@@ -519,6 +528,93 @@ function showTab(t){
   if(t==='d')renderDList();else if(t==='w')renderWList();else if(t==='m')renderMieszanka();else if(t==='s')renderSita();else if(t==='fe')renderFEKonwerter();else if(t==='mx')renderMieszalnik();else if(t==='g')renderWG();
 }
 
+// ===== ZAPISANE OBLICZENIA (tylko pamięć tego urządzenia) =====
+// Wspólne dla „Wóz na grupy” i „Mieszalnik”. Nic nie jest wysyłane do internetu.
+// Zapis: {id, kind, client, note, ts, data}. kind: 'wg' (Wóz na grupy) lub 'mx' (Mieszalnik).
+var CASES_KEY='tmr_cases',CASES_CUR_KEY='tmr_cases_cur';
+function casesAll(){try{var a=JSON.parse(localStorage.getItem(CASES_KEY)||'[]');return Array.isArray(a)?a:[]}catch(e){return []}}
+function casesWrite(a){try{localStorage.setItem(CASES_KEY,JSON.stringify(a));return true}catch(e){toast('Brak miejsca w pamięci urządzenia — usuń stare zapisy',true);return false}}
+function casesOf(kind){return casesAll().filter(function(c){return c.kind===kind}).sort(function(a,b){return (b.ts||0)-(a.ts||0)})}
+function casesCur(kind){try{var o=JSON.parse(localStorage.getItem(CASES_CUR_KEY)||'{}');var id=o[kind];return id?casesAll().find(function(c){return c.id===id})||null:null}catch(e){return null}}
+function casesSetCur(kind,id){try{var o=JSON.parse(localStorage.getItem(CASES_CUR_KEY)||'{}');if(id)o[kind]=id;else delete o[kind];localStorage.setItem(CASES_CUR_KEY,JSON.stringify(o))}catch(e){}}
+function caseLabel(c){return (c.client||'Bez nazwy')+(c.note?' — '+c.note:'')}
+// o: {kind, title, getState(), afterSave()}
+function casesSaveDialog(o){
+  var cur=casesCur(o.kind);
+  var ov=document.createElement('div');ov.className='modal-ov';ov.id='case-save-modal';
+  ov.innerHTML='<div class="modal-bx"><div class="modal-t"><i class="ti ti-device-floppy"></i> Zapisz obliczenia</div>'
+    +'<div class="modal-m">'+escapeHtml(o.title)+'. Zapis zostaje tylko w pamięci tego urządzenia.</div>'
+    +'<div class="fl"><div class="fl-l">Gospodarstwo / klient</div><input type="text" id="case-client" maxlength="80" placeholder="np. Gospodarstwo Kowalski" value="'+escapeHtml(cur?cur.client:'')+'"></div>'
+    +'<div class="fl"><div class="fl-l">Opis (opcjonalnie)</div><input type="text" id="case-note" maxlength="120" placeholder="np. grupa wycielona, nowa kiszonka" value="'+escapeHtml(cur?cur.note||'':'')+'"></div>'
+    +'<div id="case-err" style="color:var(--red);font-size:13px;min-height:18px"></div>'
+    +'<div class="modal-btns" style="flex-wrap:wrap"><button class="btn" id="case-cancel">Anuluj</button>'
+    +(cur?'<button class="btn" id="case-new"><i class="ti ti-plus"></i> Jako nowe</button>':'')
+    +'<button class="btn bp bpg" id="case-ok"><i class="ti ti-device-floppy"></i> '+(cur?'Zapisz zmiany':'Zapisz')+'</button></div></div>';
+  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove()});
+  document.body.appendChild(ov);
+  var cl=document.getElementById('case-client'),nt=document.getElementById('case-note'),err=document.getElementById('case-err');
+  cl.oninput=function(){err.textContent=''};
+  function go(asNew){
+    var client=cl.value.trim(),note=nt.value.trim();
+    if(!client){err.textContent='Wpisz nazwę gospodarstwa lub klienta.';cl.focus();return}
+    var data;try{data=JSON.parse(JSON.stringify(o.getState()))}catch(e){data=null}
+    if(!data){err.textContent='Nie ma czego zapisać.';return}
+    var all=casesAll(),rec;
+    if(cur&&!asNew){rec=all.find(function(c){return c.id===cur.id})}
+    if(!rec){rec={id:'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),kind:o.kind};all.push(rec)}
+    rec.client=client;rec.note=note;rec.ts=Date.now();rec.data=data;
+    if(!casesWrite(all))return;
+    casesSetCur(o.kind,rec.id);ov.remove();toast('Zapisano: '+caseLabel(rec));
+    if(o.afterSave)o.afterSave();
+  }
+  document.getElementById('case-cancel').onclick=function(){ov.remove()};
+  document.getElementById('case-ok').onclick=function(){go(false)};
+  var nb=document.getElementById('case-new');if(nb)nb.onclick=function(){go(true)};
+  setTimeout(function(){cl.focus()},50);
+}
+// o: {kind, title, setState(data), summary(data)->string, afterChange()}
+function casesListDialog(o){
+  var ov=document.createElement('div');ov.className='modal-ov';ov.id='case-list-modal';
+  var q='';
+  function render(){
+    var list=casesOf(o.kind),cur=casesCur(o.kind);
+    var f=q.toLowerCase(),shown=list.filter(function(c){return !f||caseLabel(c).toLowerCase().indexOf(f)>=0});
+    var h='<div class="modal-bx"><div class="modal-t"><i class="ti ti-folder-open"></i> Zapisane obliczenia</div>'
+      +'<div class="modal-m">'+escapeHtml(o.title)+' · tylko na tym urządzeniu</div>'
+      +(list.length>5?'<input type="text" id="case-q" placeholder="Szukaj gospodarstwa…" value="'+escapeHtml(q)+'" style="margin:4px 0 10px">':'');
+    if(!list.length)h+='<div class="em" style="padding:20px 8px"><div class="em-i"><i class="ti ti-folder-off"></i></div><div class="em-s">Nic jeszcze nie zapisano. Użyj przycisku „Zapisz”.</div></div>';
+    else if(!shown.length)h+='<div class="wg-det" style="padding:10px 0">Brak wyników.</div>';
+    h+='<div style="display:grid;gap:8px">'+shown.map(function(c){
+      var sum='';try{sum=o.summary?o.summary(c.data):''}catch(e){}
+      return '<div class="case-it'+(cur&&cur.id===c.id?' cur':'')+'"><button class="case-main" data-load="'+c.id+'"><b>'+escapeHtml(c.client||'Bez nazwy')+'</b>'
+        +(c.note?'<span>'+escapeHtml(c.note)+'</span>':'')
+        +'<small>'+fmtDate(c.ts)+(sum?' · '+escapeHtml(sum):'')+(cur&&cur.id===c.id?' · otwarte teraz':'')+'</small></button>'
+        +'<button class="dl" data-del="'+c.id+'" aria-label="Usuń zapis"><i class="ti ti-trash"></i></button></div>';
+    }).join('')+'</div>'
+      +'<div class="modal-btns"><button class="btn" id="case-close">Zamknij</button></div></div>';
+    ov.innerHTML=h;
+    var qi=document.getElementById('case-q');
+    if(qi){qi.oninput=function(){q=qi.value;var pos=qi.selectionStart;render();var n=document.getElementById('case-q');n.focus();n.setSelectionRange(pos,pos)}}
+    document.getElementById('case-close').onclick=function(){ov.remove()};
+    ov.querySelectorAll('[data-load]').forEach(function(b){b.onclick=function(){
+      var c=casesAll().find(function(x){return x.id===b.dataset.load});if(!c)return;
+      ask({title:'Otworzyć zapis?',msg:caseLabel(c)+'\n'+fmtDate(c.ts)+'\n\nObecne obliczenia zostaną zastąpione. Jeśli są ważne, najpierw je zapisz.',ok:'Otwórz',cancel:'Anuluj',onOk:function(){
+        o.setState(JSON.parse(JSON.stringify(c.data)));casesSetCur(o.kind,c.id);ov.remove();toast('Otwarto: '+caseLabel(c));if(o.afterChange)o.afterChange();
+      }});
+    }});
+    ov.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){
+      var c=casesAll().find(function(x){return x.id===b.dataset.del});if(!c)return;
+      ask({title:'Usunąć zapis?',msg:caseLabel(c)+'\n'+fmtDate(c.ts),ok:'Usuń',cancel:'Anuluj',danger:true,onOk:function(){
+        casesWrite(casesAll().filter(function(x){return x.id!==c.id}));
+        if(cur&&cur.id===c.id)casesSetCur(o.kind,null);
+        render();if(o.afterChange)o.afterChange();
+      }});
+    }});
+  }
+  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove()});
+  document.body.appendChild(ov);render();
+}
+
 // ===== WÓZ NA GRUPY =====
 // Jeden wóz rozładowywany na kilka grup, z dosypkami przed kolejnymi grupami.
 // Założenie: po każdej dosypce wóz jest dobrze wymieszany, więc każda grupa dostaje
@@ -600,6 +696,10 @@ function renderWG(){
   var L=WG.stages.length;
   var h='<div class="tab-title"><i class="ti ti-git-branch" style="color:#0E7490"></i> Wóz na grupy</div>'
     +'<div class="hn"><i class="ti ti-info-circle"></i><div>Wpisz, co ładujesz do wozu, ile kg wysypujesz każdej grupie i co dosypujesz przed kolejną. Ostatnia grupa dostaje resztę wozu. Kalkulator zakłada, że po każdej dosypce wóz jest dobrze wymieszany. Ceny w zł za tonę świeżej masy.</div></div>';
+  var wgCur=casesCur('wg'),wgN=casesOf('wg').length;
+  h+='<div class="case-bar"><div class="case-bar-t">'+(wgCur?'<b>'+escapeHtml(caseLabel(wgCur))+'</b>zapis z '+fmtDate(wgCur.ts):'<b>Nowe obliczenia</b>niezapisane')+'</div>'
+    +'<button class="btn" onclick="wgCasesList()"><i class="ti ti-folder-open"></i> Zapisane'+(wgN?' ('+wgN+')':'')+'</button>'
+    +'<button class="btn bp bpg" onclick="wgCaseSave()"><i class="ti ti-device-floppy"></i> Zapisz</button></div>';
   h+='<div class="sec-top">Wóz bazowy</div><div class="ls">'
     +(WG.base.length?WG.base.map(function(r,i){return wgRow('base.'+i,r)}).join(''):'<div class="wg-det" style="padding:14px">Dodaj pasze ładowane do wozu na wszystkie grupy.</div>')
     +'</div>';
@@ -670,6 +770,16 @@ function renderWGOut(){
   el.innerHTML=h;
 }
 function wgTick(i){wgDone[i]=!wgDone[i];renderWGOut()}
+function wgCaseSave(){
+  if(!WG.base.length){toast('Najpierw dodaj pasze do wozu',true);return}
+  casesSaveDialog({kind:'wg',title:'Wóz na grupy',getState:function(){return WG},afterSave:renderWG});
+}
+function wgCasesList(){
+  casesListDialog({kind:'wg',title:'Wóz na grupy',
+    setState:function(d){WG=d&&Array.isArray(d.base)&&Array.isArray(d.stages)?d:wgBlank();WG.stages.forEach(function(s){if(!Array.isArray(s.adds))s.adds=[]});wgDone={};wgSave()},
+    summary:function(d){var kg=0;(d.base||[]).forEach(function(r){kg+=wgNum(r.kg)});return wgF(kg,0)+' kg · '+(d.stages||[]).map(function(s){return s.name}).join(', ')},
+    afterChange:renderWG});
+}
 function wgPick(listPath){
   openPickerCb(function(name,cat,sm){
     var it=wgItem(name),list=wgGet(listPath);
@@ -706,7 +816,7 @@ function wgLoadDose(d){
   else go();
 }
 function wgClear(){
-  ask({title:'Wyczyścić kalkulator?',msg:'Pasze, grupy i dosypki zostaną usunięte.',ok:'Wyczyść',cancel:'Anuluj',danger:true,onOk:function(){WG=wgBlank();wgDone={};wgSave();renderWG()}});
+  ask({title:'Wyczyścić kalkulator?',msg:'Pasze, grupy i dosypki zostaną usunięte z ekranu. Zapisane obliczenia zostają.',ok:'Wyczyść',cancel:'Anuluj',danger:true,onOk:function(){WG=wgBlank();wgDone={};wgSave();casesSetCur('wg',null);renderWG()}});
 }
 function wgText(){
   var R=wgCompute();if(!(R.baseKg>0))return '';
@@ -2418,17 +2528,60 @@ function copyShareUrl(){
   try{navigator.clipboard.writeText(f.value).then(function(){toast('Link skopiowany!')}).catch(function(){f.select();document.execCommand('copy');toast('Link skopiowany!')})}
   catch(e){f.select();document.execCommand('copy');toast('Link skopiowany!')}
 }
+// Dawka z linku czeka w pamięci urządzenia, aż odbiorca kliknie „Importuj” albo „Anuluj”.
+// Dzięki temu nie ginie, gdy ktoś najpierw zainstaluje aplikację i otworzy ją z ekranu głównego
+// (wtedy aplikacja startuje z adresu bez części po #).
+var PENDING_SHARE_KEY='tmr_pending_share';
+function pendingShareSet(v){try{if(v)localStorage.setItem(PENDING_SHARE_KEY,v);else localStorage.removeItem(PENDING_SHARE_KEY)}catch(e){}}
 function checkShareUrl(){
   try{
     var share=new URLSearchParams(location.hash.replace(/^#/,'')).get('share');
     if(!share){share=new URLSearchParams(location.search).get('share');if(share)share=share.replace(/ /g,'+')}
-    if(!share)return false;
-    // Wyczyść URL bez przeładowania
-    history.replaceState(null,'',location.pathname);
-    var data=decodeDose(share);
-    if(!data){toast('Nieprawidłowy link dawki',true);return false}
-    showImportModal(data);return true;
+    if(share){
+      // Wyczyść URL bez przeładowania
+      history.replaceState(null,'',location.pathname);
+      var data=decodeDose(share);
+      if(!data){toast('Nieprawidłowy link dawki',true);return false}
+      pendingShareSet(share);
+      showImportModal(data);return true;
+    }
+    var pend=null;try{pend=localStorage.getItem(PENDING_SHARE_KEY)}catch(e){}
+    if(!pend)return false;
+    var pdata=decodeDose(pend);
+    if(!pdata){pendingShareSet(null);return false}
+    showImportModal(pdata);return true;
   }catch(e){return false}
+}
+function cancelImport(){pendingShareSet(null);window._importData=null;var m=document.getElementById('import-modal');if(m)m.remove()}
+// Import przez wklejenie linku: działa też tam, gdzie zainstalowana aplikacja nie widzi danych przeglądarki
+// (iPhone, aplikacja z Google Play, link otwarty w przeglądarce komunikatora).
+function shareFromText(t){
+  var m=String(t||'').match(/[#?&]share=([^&\s#]+)/);if(!m)return null;
+  var v=m[1];try{v=decodeURIComponent(v)}catch(e){}
+  return v.replace(/ /g,'+');
+}
+function openImportLink(){
+  var ov=document.createElement('div');ov.className='modal-ov';ov.id='import-link-modal';
+  ov.innerHTML='<div class="modal-bx"><div class="modal-t"><i class="ti ti-download"></i> Importuj dawkę z linku</div>'
+    +'<div class="modal-m">Wklej link do dawki, który dostałeś SMS-em lub w komunikatorze.</div>'
+    +'<textarea id="import-link-in" rows="4" placeholder="https://tmr.fermapps.pl/#share=…" style="font-size:13px;resize:vertical"></textarea>'
+    +'<div id="import-link-err" style="color:var(--red);font-size:13px;min-height:18px;margin-top:6px"></div>'
+    +'<div class="modal-btns"><button class="btn" id="import-link-cancel">Anuluj</button>'
+    +(navigator.clipboard&&navigator.clipboard.readText?'<button class="btn" id="import-link-paste"><i class="ti ti-copy"></i> Wklej</button>':'')
+    +'<button class="btn bp" style="background:var(--b)" id="import-link-go"><i class="ti ti-download"></i> Dalej</button></div></div>';
+  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove()});
+  document.body.appendChild(ov);
+  var inp=document.getElementById('import-link-in'),err=document.getElementById('import-link-err');
+  document.getElementById('import-link-cancel').onclick=function(){ov.remove()};
+  var pb=document.getElementById('import-link-paste');
+  if(pb)pb.onclick=function(){navigator.clipboard.readText().then(function(t){inp.value=t;err.textContent=''}).catch(function(){err.textContent='Nie mam dostępu do schowka. Przytrzymaj pole i wybierz „Wklej”.'})};
+  document.getElementById('import-link-go').onclick=function(){
+    var sh=shareFromText(inp.value);
+    var data=sh?decodeDose(sh):null;
+    if(!data){err.textContent='To nie jest link do dawki TMR Mixer. Skopiuj cały link razem z częścią „#share=…”.';return}
+    ov.remove();pendingShareSet(sh);showImportModal(data);
+  };
+  setTimeout(function(){inp.focus()},50);
 }
 function showImportModal(data){
   var customList=data.custom||[];
@@ -2438,12 +2591,13 @@ function showImportModal(data){
     +'<div style="background:var(--bg2);border-radius:12px;padding:12px;margin:6px 0 10px"><div style="font-size:16px;font-weight:650">'+escapeHtml(data.title)+'</div><div style="font-size:13px;color:var(--tx2);margin-top:2px">'+data.ings.length+' surowców · '+data.szt+' sztuk</div>'
     +'<div style="font-size:12px;color:var(--tx2);margin-top:6px;line-height:1.5">'+data.ings.map(function(s){return escapeHtml(s.n)+' — '+(+s.k).toFixed(2)+' kg/szt'}).join('<br>')+'</div></div>'
     +(customList.length?'<label class="chk"><input type="checkbox" id="import-custom" checked> <span>Dodaj do moich surowców pozycje spoza bazy: <strong>'+customList.map(function(c){return escapeHtml(c[0])}).join(', ')+'</strong></span></label>':'')
-    +'<div class="modal-btns"><button class="btn" onclick="document.getElementById(\'import-modal\').remove()">Anuluj</button><button class="btn bp" style="background:var(--b)" onclick="doImport()"><i class="ti ti-download"></i> Importuj</button></div></div>';
+    +'<div class="modal-btns"><button class="btn" onclick="cancelImport()">Anuluj</button><button class="btn bp" style="background:var(--b)" onclick="doImport()"><i class="ti ti-download"></i> Importuj</button></div></div>';
   document.body.appendChild(ov);
   window._importData=data;
 }
 function doImport(){
   var data=window._importData;if(!data)return;
+  pendingShareSet(null);
   var importCustom=document.getElementById('import-custom');
   if(importCustom&&importCustom.checked&&data.custom&&data.custom.length){
     data.custom.forEach(function(c){if(!customIngs.find(function(x){return x[0]===c[0]}))customIngs.push(c.slice(0,7))});
@@ -2529,7 +2683,7 @@ function saveSitaClients(){try{localStorage.setItem('tmr_sita_clients',JSON.stri
 // ===== KONWERTER FE (laboratorium → FeedExpert) =====
 
 // ===== KOPIA DANYCH (Import/Export) =====
-var BACKUP_KEYS=[['tmr_wd','Dawki (Obliczanie wozu)'],['tmr_dd','Dawki (Ustalanie dawki)'],['tmr_wf','Foldery (Obliczanie wozu)'],['tmr_df','Foldery (Ustalanie dawki)'],['tmr_md','Mieszanki treściwe'],['tmr_mixbase','Mieszanki w bazie surowców'],['tmr_custom','Własne surowce'],['tmr_ad','Analiza dawki (archiwum)'],['tmr_notes','Notatki'],['tmr_sita_clients','Sita TMR — klienci'],['tmr_sita_type','Typ sit'],['tmr_favs','Ulubione surowce'],['mieszalnik.v1','Mieszalnik'],['tmr_wg','Wóz na grupy']];
+var BACKUP_KEYS=[['tmr_wd','Dawki (Obliczanie wozu)'],['tmr_dd','Dawki (Ustalanie dawki)'],['tmr_wf','Foldery (Obliczanie wozu)'],['tmr_df','Foldery (Ustalanie dawki)'],['tmr_md','Mieszanki treściwe'],['tmr_mixbase','Mieszanki w bazie surowców'],['tmr_custom','Własne surowce'],['tmr_ad','Analiza dawki (archiwum)'],['tmr_notes','Notatki'],['tmr_sita_clients','Sita TMR — klienci'],['tmr_sita_type','Typ sit'],['tmr_favs','Ulubione surowce'],['mieszalnik.v1','Mieszalnik'],['tmr_wg','Wóz na grupy'],['tmr_cases','Zapisane obliczenia (Wóz na grupy, Mieszalnik)'],['tmr_cases_cur','Otwarte zapisy']];
 function openBackupModal(){
   var ov=document.createElement('div');ov.className='modal-ov';ov.id='backup-modal';
   ov.innerHTML='<div class="modal-bx">'
