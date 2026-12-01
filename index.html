@@ -629,7 +629,8 @@ function wgSave(){try{localStorage.setItem(WG_KEY,JSON.stringify(WG))}catch(e){}
 function wgNum(v){if(v===''||v==null)return 0;var x=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isFinite(x)?x:0}
 function wgF(v,d){if(!isFinite(v))return '—';return v.toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d})}
 function wgKey(n){return String(n||'').trim().toLowerCase()||'(bez nazwy)'}
-function wgItem(name){var all=getAllItems(false);for(var i=0;i<all.length;i++)if(all[i].name===name)return all[i];return null}
+// Ta sama nazwa może być w ogólnej bazie i w bazie Mieszalnika: weź pozycję z ceną, jeśli jest
+function wgItem(name){var all=getAllItems(false,true).filter(function(x){return x.name===name});return all.find(function(x){return x.price>0})||all[0]||null}
 function wgGet(path){var p=path.split('.'),o=WG;for(var i=0;i<p.length;i++)o=o[isNaN(p[i])?p[i]:+p[i]];return o}
 function wgSet(path,val){
   var p=path.split('.'),o=WG;for(var i=0;i<p.length-1;i++)o=o[isNaN(p[i])?p[i]:+p[i]];o[p[p.length-1]]=val;
@@ -787,7 +788,7 @@ function wgPick(listPath){
     wgSave();renderWG();
     var inp=document.querySelector('#tab-g input[data-p="'+listPath+'.'+(list.length-1)+'.kg"]');
     if(inp){inp.focus();inp.scrollIntoView({block:'center'})}
-  });
+  },true);
 }
 function wgAddStage(){WG.stages.push({name:'Grupa '+(WG.stages.length+1),head:'',unload:'',adds:[]});wgDone={};wgSave();renderWG()}
 function wgDelStage(i){
@@ -1164,8 +1165,12 @@ function accRetry(){
 var _ipkTarget=null,_ipkFilter='',_ipkCat='all',_ipkForM=false;
 function rebuildSelects(){}
 
-function getAllItems(forMieszanka){
+function getAllItems(forMieszanka,extra){
   var items=[];
+  // Pasze z chronionego modułu (Mieszalnik): tylko na żądanie i tylko gdy moduł jest wczytany
+  if(extra&&typeof window.TMR_EXTRA_FEEDS==='function'){
+    try{window.TMR_EXTRA_FEEDS().forEach(function(x){if(x&&x.name)items.push({name:x.name,cat:x.cat||'t',sm:+x.sm||88,price:+x.price||0,prot:0,starch:0,nel:0,group:x.group||'Pasze dodatkowe',custom:false,extra:true})})}catch(e){}
+  }
   BASE.forEach(function(g){
     g.items.forEach(function(it){
       if(forMieszanka&&g.g!=='Zboża i nasiona'&&g.g!=='Białkowe'&&g.g!=='Mieszanki paszowe'&&g.g!=='Dodatki i minerały'&&g.g!=='Moje mieszanki')return;
@@ -1189,10 +1194,11 @@ function catBadge(c){
   return '<span class="ipk-i-badge obj">objęt.</span>';
 }
 // Wybór surowca z wywołaniem zwrotnym (np. Wóz na grupy): cb(nazwa, kategoria, sm)
-var _ipkCb=null;
-function openPickerCb(cb){openPicker('wgx',false);_ipkCb=cb}
+// extra=true: dołącz pasze z chronionego modułu (jeśli jest wczytany) — tylko dla „Wóz na grupy”
+var _ipkCb=null,_ipkExtra=false;
+function openPickerCb(cb,extra){openPicker('wgx',false);_ipkCb=cb;_ipkExtra=!!extra;if(_ipkExtra)renderPicker()}
 function openPicker(target,forM){
-  _ipkCb=null;
+  _ipkCb=null;_ipkExtra=false;
   _ipkTarget=target;_ipkFilter='';_ipkCat='all';_ipkForM=!!forM;
   var ov=document.getElementById('ipk-overlay');
   if(!ov){
@@ -1229,16 +1235,16 @@ function pickItem(name,cat,sm){
   if(_ipkCb){var cb=_ipkCb;_ipkCb=null;cb(name,cat,sm)}
 }
 function pickCustom(){
-  var target=_ipkTarget,forM=_ipkForM,cb=_ipkCb;
+  var target=_ipkTarget,forM=_ipkForM,cb=_ipkCb,extra=_ipkExtra;
   var q=(document.getElementById('ipk-q')||{}).value||'';
   closePicker();
   openIngForm(null,{name:q.trim(),cat:forM?'t':undefined},function(c){
-    _ipkTarget=target;_ipkForM=forM;_ipkCb=cb;
+    _ipkTarget=target;_ipkForM=forM;_ipkCb=cb;_ipkExtra=extra;
     pickItem(c[0],c[1],c[2]);
   });
 }
 function renderPicker(){
-  var items=getAllItems(_ipkForM);
+  var items=getAllItems(_ipkForM,_ipkExtra);
   var cats=getCategories(items);
   // Category pills
   var ch='<div class="ipk-cat'+(_ipkCat==='all'?' act':'')+'" onclick="setCat(\'all\')">Wszystkie</div>';
