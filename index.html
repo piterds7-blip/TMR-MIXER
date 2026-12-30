@@ -64,6 +64,12 @@ button{font-family:inherit}
 .wg-tb th:first-child,.wg-tb td:first-child{text-align:left;white-space:normal}
 .wg-tb tr.tot td{font-weight:700;border-bottom:none;border-top:2px solid var(--bd2)}
 .wg-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--o);margin-left:5px;vertical-align:1px}
+/* Adnotacja: skąd pochodzi dawka */
+.src-tag{display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:3px 9px;border-radius:99px;background:#E0F2F7;color:#0B5A70;font-size:12px;font-weight:600;line-height:1.3;max-width:100%}
+.src-tag i{font-size:14px;flex-shrink:0}
+@media(prefers-color-scheme:dark){.src-tag{background:#12343F;color:#9ADCEE}}
+.wg-to{display:flex;border-top:1px solid var(--bd)}.wg-to .dab{color:var(--gd);font-weight:650}
+@media(prefers-color-scheme:dark){.wg-to .dab{color:var(--gm)}}
 /* Zapisane obliczenia */
 .case-it{display:flex;align-items:center;gap:4px;background:var(--bg2);border-radius:var(--rs);border:1px solid transparent}
 .case-it.cur{border-color:var(--g)}
@@ -313,6 +319,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g);flex-shrink:0}
 <div id="scr-w-edit" class="screen">
   <div class="topbar"><button class="ib" onclick="backW()" aria-label="Wróć"><i class="ti ti-arrow-left"></i></button><div class="topbar-t" id="w-topbar">Nowa dawka</div><button class="ib" onclick="pdfW()" title="PDF" aria-label="Eksport PDF"><i class="ti ti-file-type-pdf"></i></button></div>
   <div class="sec-top">Informacje</div><div class="spacer"></div>
+  <div id="w-src" style="padding:0 16px"></div>
   <div class="fl"><div class="fl-l">Tytuł dawki</div><input type="text" id="w-title" placeholder="np. Krowy laktujące — szczyt" oninput="markDirtyW()"></div>
   <div class="ir"><div class="fw"><div class="fl-l">Liczba sztuk</div><input type="number" id="w-szt" value="40" min="1" inputmode="numeric" oninput="renderW();markDirtyW()"></div><div class="fw"><div class="fl-l">Notatka</div><input type="text" id="w-note" placeholder="np. po 100 dniu" oninput="markDirtyW()"></div></div>
   <div class="divider"></div><div class="sec-top">Mieszanka</div><div class="spacer"></div>
@@ -747,7 +754,7 @@ function renderWGOut(){
     +'<div class="wg-det">Dotknij kroku, żeby go odhaczyć.</div><ol class="wg-steps">'+st+'</ol></div>';
   if(R.totCost>0&&R.missing.length)h+='<div class="hn warn"><i class="ti ti-alert-triangle"></i><div>Brak ceny: '+escapeHtml(R.missing.join(', '))+'. Koszt jest zaniżony.</div></div>';
   h+='<div class="sec-top">Wynik na grupy</div>';
-  R.groups.forEach(function(g){
+  R.groups.forEach(function(g,gi){
     var ph=g.head>0;
     var meta=[];
     if(ph)meta.push(wgF(g.head,0)+' szt.');
@@ -765,11 +772,55 @@ function renderWGOut(){
       +'<div style="overflow-x:auto;border-top:1px solid var(--bd)"><table class="wg-tb"><thead><tr><th>Pasza</th><th>kg/grupę</th><th>kg/szt.</th><th>kg SM/szt.</th></tr></thead><tbody>'
       +rows+'<tr class="tot"><td>Razem</td><td>'+wgF(g.kg,1)+'</td><td>'+(ph?wgF(g.kg/g.head,2):'—')+'</td><td>'+(ph?wgF(g.dm/g.head,2):'—')+'</td></tr></tbody></table></div>'
       +g.warns.map(function(w){return '<div class="hn warn" style="margin:10px 12px"><i class="ti ti-alert-triangle"></i><div>'+escapeHtml(w)+'</div></div>'}).join('')
+      +(wgCanMove(g)?'<div class="wg-to"><button class="dab" onclick="wgToWoz('+gi+')"><i class="ti ti-arrow-right"></i> Przenieś do Obliczania wozu</button></div>':'')
       +'</div>';
   });
   if(R.addTot>0)h+='<div class="wg-det" style="padding:0 16px 10px"><span class="wg-dot" style="margin:0 6px 0 0"></span>pasza, która była dosypywana</div>';
+  var nMove=R.groups.filter(wgCanMove).length;
+  if(nMove>1)h+='<div class="br"><button class="btn bp bpg" onclick="wgToWoz()"><i class="ti ti-truck"></i> Przenieś wszystkie grupy ('+nMove+') do Obliczania wozu</button></div>';
   el.innerHTML=h;
 }
+// ----- Przeniesienie wyliczonej dawki grupy do „Obliczanie wozu” -----
+// Dawka dostaje pole src (skąd pochodzi) — zostaje po edycji i jest pokazywana na karcie, w edycji i w PDF.
+function wgCanMove(g){return Math.round(g.head)>=1&&g.kg>0}
+function wgDoseFromGroup(g){
+  var cur=casesCur('wg'),szt=Math.round(g.head);
+  return {title:(cur&&cur.client?cur.client+' — ':'')+g.name,szt:szt,src:{t:'wg',group:g.name,ts:Date.now()},
+    ings:g.rows.map(function(r){
+      var it=wgItem(r.n),sm=r.kg>0?Math.round(r.dm/r.kg*1000)/10:0;
+      if(!sm)sm=it&&it.sm||88;
+      // 3 miejsca po przecinku (gramy): witaminy i dodatki to często kilkadziesiąt gramów na sztukę
+      return {name:r.n,cat:it?it.cat:(sm<60?'obj':'t'),sm:sm,kg:Math.round(r.kg/szt*1000)/1000};
+    }).filter(function(x){return x.kg>0})};
+}
+function wgToWoz(gi){
+  var gs=wgCompute().groups;
+  var list=(gi===undefined?gs:[gs[gi]]).filter(function(g){return g&&wgCanMove(g)}).map(wgDoseFromGroup);
+  if(!list.length){toast('Wpisz liczbę sztuk i kilogramy dla grupy',true);return}
+  // Wcześniej przeniesiona dawka o tej samej nazwie: można ją zaktualizować zamiast tworzyć kolejną
+  function prev(x){return wDoses.find(function(d){return d.src&&d.src.t==='wg'&&d.title===x.title})}
+  function go(update){
+    list.forEach(function(x,i){
+      var d=update?prev(x):null;
+      if(d){d.szt=x.szt;d.ings=x.ings;d.src=x.src;d.parentId=null;d.extraIngs=[];d.updatedAt=Date.now()}
+      else wDoses.push({id:'wd'+Date.now()+'g'+i,title:uniqueTitle(wDoses,x.title,null),note:'',szt:x.szt,ings:x.ings,src:x.src,createdAt:Date.now()});
+    });
+    syncDerivedDoses();saveAll();showTab('w');window.scrollTo(0,0);
+    toast(list.length>1?'Przeniesiono dawki: '+list.length:'Przeniesiono: '+list[0].title);
+  }
+  if(list.some(prev)){
+    actionSheet(list.length>1?'Część tych dawek była już przeniesiona':'„'+list[0].title+'” była już przeniesiona',[
+      {icon:'ti-refresh',label:list.length>1?'Zaktualizuj wcześniej przeniesione':'Zaktualizuj istniejącą dawkę',sub:'zastąpi surowce i liczbę sztuk, notatka zostaje',fn:function(){go(true)}},
+      {icon:'ti-plus',label:list.length>1?'Utwórz wszystkie jako nowe':'Utwórz nową dawkę',fn:function(){go(false)}}
+    ]);
+    return;
+  }
+  ask({title:'Przenieść do Obliczania wozu?',
+    msg:(list.length>1?'Powstaną dawki w kg na sztukę:\n'+list.map(function(x){return '• '+x.title+' ('+x.szt+' szt.)'}).join('\n'):'Powstanie dawka „'+list[0].title+'” ('+list[0].szt+' szt.) w kg na sztukę.')
+      +'\n\nObliczenia w Wozie na grupy zostają bez zmian.',ok:'Przenieś',onOk:function(){go(false)}});
+}
+function doseSrcText(d){return d&&d.src&&d.src.t==='wg'?'z Wozu na grupy'+(d.src.group?': '+d.src.group:''):''}
+function doseSrcTag(d){var t=doseSrcText(d);return t?'<div><span class="src-tag"><i class="ti ti-git-branch"></i><span>'+escapeHtml(t)+'</span></span></div>':''}
 function wgTick(i){wgDone[i]=!wgDone[i];renderWGOut()}
 function wgCaseSave(){
   if(!WG.base.length){toast('Najpierw dodaj pasze do wozu',true);return}
@@ -1312,7 +1363,7 @@ function doseCardHtml(d,tab,nested){
     ?'<button class="dab op" onclick="openW(\''+id+'\')"><i class="ti ti-edit"></i> Edytuj</button><button class="dab" onclick="wozDose(\''+id+'\')"><i class="ti ti-truck"></i> Załadunek</button>'
     :'<button class="dab opv" onclick="openD(\''+id+'\')"><i class="ti ti-edit"></i> Edytuj</button><button class="dab" onclick="migrateFromList(\''+id+'\')"><i class="ti ti-arrow-right"></i> Do wozu</button>';
   btns+='<button class="dab more" onclick="doseMenu(\''+tab+'\',\''+id+'\')" aria-label="Więcej opcji"><i class="ti ti-dots"></i></button>';
-  return '<div class="dc"'+(nested?' style="margin:0 0 8px"':'')+'><div class="dch"><div class="dct">'+esc(d.title)+'</div>'+(meta.length?'<div class="dcm">'+meta.join(' · ')+'</div>':'')+'</div>'
+  return '<div class="dc"'+(nested?' style="margin:0 0 8px"':'')+'><div class="dch"><div class="dct">'+esc(d.title)+'</div>'+(meta.length?'<div class="dcm">'+meta.join(' · ')+'</div>':'')+doseSrcTag(d)+'</div>'
     +'<div class="dcs">'+stats.map(function(x){return '<div class="dss"><div class="dsv" style="'+x[2]+'">'+x[0]+'</div><div class="dsl">'+x[1]+'</div></div>'}).join('')+'</div>'
     +'<div class="dca">'+btns+'</div></div>';
 }
@@ -1560,6 +1611,8 @@ function rmW(i){wIngs.splice(i,1);markDirtyW();renderW()}
 function mvW(i,d){var j=i+d;if(j<0||j>=wIngs.length)return;var t=wIngs[i];wIngs[i]=wIngs[j];wIngs[j]=t;markDirtyW();renderW()}
 function ukW(i,v){wIngs[i].kg=parseFloat(v)||0;markDirtyW();renderW()}
 function renderW(){
+  var sd=wId?wDoses.find(function(x){return x.id===wId}):null;
+  document.getElementById('w-src').innerHTML=sd&&doseSrcText(sd)?'<div style="margin:-4px 0 12px">'+doseSrcTag(sd)+'</div>':'';
   var szt=parseInt(document.getElementById('w-szt').value)||0;
   var el=document.getElementById('w-ing-list');
   if(wParentId){
@@ -1827,8 +1880,9 @@ function genDosePDF(title,note,szt,ings,mode){
 // Zamiana polskich znakow na ASCII (helvetica w jsPDF nie ma UTF-8)
 function plchars(s){if(s===undefined||s===null)return '';var m={'\u0105':'a','\u0107':'c','\u0119':'e','\u0142':'l','\u0144':'n','\u00f3':'o','\u015b':'s','\u017a':'z','\u017c':'z','\u0104':'A','\u0106':'C','\u0118':'E','\u0141':'L','\u0143':'N','\u00d3':'O','\u015a':'S','\u0179':'Z','\u017b':'Z'};return (''+s).replace(/[\u0105\u0107\u0119\u0142\u0144\u00f3\u015b\u017a\u017c\u0104\u0106\u0118\u0141\u0143\u00d3\u015a\u0179\u017b]/g,function(ch){return m[ch]||ch})}
 function sanitize(s){return plchars(s).replace(/[^a-zA-Z0-9 _-]/g,'').replace(/\s+/g,'_').substring(0,40)||'dawka'}
-function pdfW(){genDosePDF(document.getElementById('w-title').value||'Dawka',document.getElementById('w-note').value,parseInt(document.getElementById('w-szt').value)||0,getResolvedWIngs(),'w')}
-function pdfDoseW(id){syncDerivedDoses();var d=wDoses.find(function(x){return x.id===id});if(d)genDosePDF(d.title,d.note,d.szt,d.ings,'w')}
+function noteWithSrc(note,d){return [String(note||'').trim(),doseSrcText(d)].filter(Boolean).join(' | ')}
+function pdfW(){genDosePDF(document.getElementById('w-title').value||'Dawka',noteWithSrc(document.getElementById('w-note').value,wDoses.find(function(x){return x.id===wId})),parseInt(document.getElementById('w-szt').value)||0,getResolvedWIngs(),'w')}
+function pdfDoseW(id){syncDerivedDoses();var d=wDoses.find(function(x){return x.id===id});if(d)genDosePDF(d.title,noteWithSrc(d.note,d),d.szt,d.ings,'w')}
 
 var mDoses=[];try{mDoses=JSON.parse(localStorage.getItem('tmr_md')||'[]')}catch(e){}
 var mId=null,mIngs=[];
