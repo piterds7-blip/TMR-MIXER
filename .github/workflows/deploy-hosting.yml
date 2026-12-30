@@ -43,6 +43,7 @@ jobs:
 
       # Moduły funkcji dodatkowych są w PRYWATNYM repozytorium (sekret MODULY_TOKEN).
       # Bez sekretu krok jest pominięty — moduły zostają w Firestore takie, jakie były.
+      # Gdy klucz wygasł, strona i tak się publikuje, a przebieg kończy się błędem w ostatnim kroku.
       - name: Sprawdź, czy jest sekret MODULY_TOKEN
         id: sekret
         env:
@@ -51,7 +52,9 @@ jobs:
           if [ -n "$MODULY_TOKEN" ]; then echo "jest=true" >> "$GITHUB_OUTPUT"; else echo "jest=false" >> "$GITHUB_OUTPUT"; fi
 
       - name: Pobierz moduły z prywatnego repozytorium
+        id: moduly
         if: ${{ steps.sekret.outputs.jest == 'true' }}
+        continue-on-error: true
         uses: actions/checkout@v4
         with:
           repository: piterds7-blip/tmr-mixer-moduly
@@ -59,7 +62,7 @@ jobs:
           path: moduly
 
       - name: Wgraj chronione moduły do Firestore
-        if: ${{ steps.sekret.outputs.jest == 'true' }}
+        if: ${{ steps.moduly.outcome == 'success' }}
         run: |
           npm install --no-save --no-package-lock firebase-admin@12.7.0
           MODULY_DIR="$GITHUB_WORKSPACE/moduly/protected" node tools/upload-modules.js
@@ -76,3 +79,9 @@ jobs:
       - name: Usuń klucz z maszyny
         if: always()
         run: rm -f "$RUNNER_TEMP/sa.json"
+
+      - name: Sprawdź, czy moduły zostały zaktualizowane
+        if: ${{ steps.moduly.outcome == 'failure' }}
+        run: |
+          echo "::error::Strona jest opublikowana, ale modułów (Sita, Konwerter FE, Mieszalnik) nie udało się pobrać. Najpewniej wygasł klucz MODULY_TOKEN: odnów go w GitHub (Fine-grained tokens) i wklej w Settings → Secrets → Actions."
+          exit 1
